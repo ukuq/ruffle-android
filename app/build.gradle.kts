@@ -8,12 +8,27 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 val localProperties = gradleLocalProperties(rootDir, providers)
 val abiFilterList = ((localProperties["ABI_FILTERS"] ?: properties["ABI_FILTERS"]) as? String)
     ?.split(';')
+    ?.map { it.trim() }
+    ?.filter { it.isNotEmpty() }
+val ndkTargetList = ((localProperties["ndkTargets"] ?: properties["ndkTargets"]) as? String)
+    ?.split(';')
+    ?.map { it.trim() }
+    ?.filter { it.isNotEmpty() }
+val isGithubActions = System.getenv("GITHUB_ACTIONS") != null
+val allAbiFilters = listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+val allNdkTargets = listOf(
+    "armv7-linux-androideabi",
+    "aarch64-linux-android",
+    "i686-linux-android",
+    "x86_64-linux-android"
+)
+val defaultAbiFilters = if (isGithubActions) allAbiFilters else listOf("arm64-v8a")
+val defaultNdkTargets = if (isGithubActions) allNdkTargets else listOf("aarch64-linux-android")
 val abiCodes = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2, "x86" to 3, "x86_64" to 4)
 
 plugins {
     alias(libs.plugins.androidApplication)
     alias(libs.plugins.cargoNdkAndroid)
-    alias(libs.plugins.composeCompiler)
 }
 
 android {
@@ -22,38 +37,38 @@ android {
     compileSdkMinor = 2
 
     defaultConfig {
-        applicationId = "rs.ruffle"
+        applicationId = "rs.seer2"
         minSdk = 26
         targetSdk = 37
-        versionCode = 261123
-        versionName = "0.261123"
+        versionCode = 1104
+        versionName = "1.1.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
         }
-
-        ndk {
-            if (abiFilterList == null) {
-                abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64"))
-            }
-        }
     }
 
     signingConfigs {
-        val keyFile = file("androidkey.jks")
+        val keyFile = System.getenv("SIGNING_STORE_FILE")
+            ?.takeIf { it.isNotBlank() }
+            ?.let { file(it) }
+            ?: file("androidkey.jks")
         val storePasswordVal = System.getenv("SIGNING_STORE_PASSWORD")
         if (keyFile.exists() && storePasswordVal != null && storePasswordVal.isNotEmpty()) {
             create("release") {
                 storeFile = keyFile
                 storePassword = storePasswordVal
                 keyAlias = System.getenv("SIGNING_KEY_ALIAS")
-                keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+                keyPassword = System.getenv("SIGNING_KEY_PASSWORD") ?: storePasswordVal
             }
         }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.findByName("release") ?: signingConfig
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
@@ -70,7 +85,6 @@ android {
     }
 
     buildFeatures {
-        compose = true
         prefab = true
     }
 
@@ -100,10 +114,7 @@ android {
             if (abiFilterList != null && abiFilterList.isNotEmpty()) {
                 include(*abiFilterList.toTypedArray())
             } else {
-                include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
-
-                // Specifies that we also want to generate a universal APK that includes all ABIs.
-                isUniversalApk = true
+                include(*defaultAbiFilters.toTypedArray())
             }
         }
     }
@@ -135,16 +146,6 @@ dependencies {
 
     implementation(project(":rustls-platform-verifier"))
     implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.lifecycle.runtime.ktx)
-    implementation(libs.androidx.activity.compose)
-    implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.ui)
-    implementation(libs.androidx.ui.graphics)
-    implementation(libs.androidx.ui.tooling.preview)
-    implementation(libs.androidx.material3)
-    implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.androidx.navigation.runtime.ktx)
-    implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.games.activity)
     implementation(libs.androidx.constraintlayout)
     implementation(libs.androidx.appcompat)
@@ -154,10 +155,6 @@ dependencies {
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
-    androidTestImplementation(platform(libs.androidx.compose.bom))
-    androidTestImplementation(libs.androidx.ui.test.junit4)
-    debugImplementation(libs.androidx.ui.tooling)
-    debugImplementation(libs.androidx.ui.test.manifest)
 }
 
 // On GHA, we prebuild the native libs separately for fasterness,
@@ -173,7 +170,9 @@ cargoNdk {
     apiLevel = 26
     buildType = "release"
 
-    localProperties.getProperty("ndkTargets")?.let { ndkTargets ->
-        targets = ArrayList(ndkTargets.split(Regex("\\s+")).filter { it.isNotEmpty() })
+    if (!ndkTargetList.isNullOrEmpty()) {
+        targets = ArrayList(ndkTargetList)
+    } else {
+        targets = ArrayList(defaultNdkTargets)
     }
 }
