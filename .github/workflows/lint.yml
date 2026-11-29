@@ -11,12 +11,36 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  NDK_VERSION: "r27"
+  CARGO_NDK_VERSION: "4.1.2"
+
 jobs:
   rust:
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v7
+
+      - name: Checkout Ruffle dependency
+        run: |
+          rm -rf ../ruffle
+          git clone --depth 1 --branch master1 https://github.com/ukuq/ruffle.git ../ruffle
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libclang-dev
 
       - name: Install Rust toolchain
         run: |
@@ -30,14 +54,37 @@ jobs:
           shared-key: clippy
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      - name: Install wasm-bindgen-cli
+        run: cargo install wasm-bindgen-cli --version 0.2.127 --locked
+
+      - name: Build Ruffle selfhosted
+        run: bash .github/scripts/build-ruffle-selfhosted.sh
+
       - name: Check formatting
         run: cargo fmt --all -- --check
 
       - name: Install cargo-ndk
-        run: cargo install cargo-ndk
+        run: cargo install cargo-ndk@${{ env.CARGO_NDK_VERSION }} --locked
+
+      - name: Clean up NDKs
+        run: |
+          rm -rf $ANDROID_NDK_HOME
+          rm -rf $ANDROID_NDK_LATEST_HOME
+
+      - name: Set up NDK
+        uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+          link-to-sdk: true
 
       - name: Check clippy
-        run: cargo ndk --target arm64-v8a --platform 26 -- clippy --all --all-features --tests -- -D warnings
+        run: |
+          unset ANDROID_SDK_ROOT
+          cargo ndk --target arm64-v8a --platform 26 -- clippy --all --all-features --tests -- -D warnings
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
 
   android:
     runs-on: ubuntu-latest
@@ -46,6 +93,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: true
+
+      - name: Checkout Ruffle dependency
+        run: |
+          rm -rf ../ruffle
+          git clone --depth 1 --branch master1 https://github.com/ukuq/ruffle.git ../ruffle
 
       - name: Set up JDK 17
         uses: actions/setup-java@v6
