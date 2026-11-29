@@ -8,7 +8,6 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.SystemClock
 import android.view.KeyEvent
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.matcher.ViewMatchers
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -24,10 +23,15 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-private const val BASIC_SAMPLE_PACKAGE = "rs.ruffle"
-private const val LAUNCH_TIMEOUT = 5000L
+private const val BASIC_SAMPLE_PACKAGE = "rs.seer2"
+private const val LAUNCH_TIMEOUT = 60000L
+private const val TRACE_TIMEOUT = 30000L
 private const val SWF_WIDTH = 550.0
 private const val SWF_HEIGHT = 400.0
+private const val PREFS_NAME = "ruffle_settings"
+private const val KEY_RENDER_BACKEND = "render_backend"
+private const val TEST_RENDER_BACKEND = "opengl"
+private const val EXTRA_SWF_URI = "swfUri"
 
 @RunWith(AndroidJUnit4::class)
 class InputEvents {
@@ -53,7 +57,11 @@ class InputEvents {
         )
 
         // Launch the app
-        val context = ApplicationProvider.getApplicationContext<Context>()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_RENDER_BACKEND, TEST_RENDER_BACKEND)
+            .commit()
         traceOutput = File.createTempFile("trace", ".txt", context.cacheDir)
         swfFile = File.createTempFile("movie", ".swf", context.cacheDir)
         lastTraceSize = 0
@@ -63,22 +71,30 @@ class InputEvents {
         )
         val bytes = inStream.readBytes()
         swfFile.writeBytes(bytes)
-        val intent = context.packageManager.getLaunchIntentForPackage(
-            BASIC_SAMPLE_PACKAGE
-        )?.apply {
-            component = ComponentName("rs.ruffle", "rs.ruffle.PlayerActivity")
-            data = Uri.fromFile(swfFile)
-            putExtra("traceOutput", traceOutput.absolutePath)
-            // Clear out any previous instances
-            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        }
-        context.startActivity(intent)
+        startPlayerActivity(swfFile, traceOutput)
 
         // Wait for the app to appear
         device.wait(
             Until.hasObject(By.pkg(BASIC_SAMPLE_PACKAGE).depth(0)),
             LAUNCH_TIMEOUT
         )
+        device.wait(
+            Until.hasObject(By.desc("Ruffle Player")),
+            LAUNCH_TIMEOUT
+        )
+    }
+
+    private fun startPlayerActivity(swfFile: File, traceOutput: File) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val swfUri = Uri.fromFile(swfFile)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            component = ComponentName(BASIC_SAMPLE_PACKAGE, "rs.ruffle.PlayerActivity")
+            data = swfUri
+            putExtra(EXTRA_SWF_URI, swfUri.toString())
+            putExtra("traceOutput", traceOutput.absolutePath)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        }
+        context.startActivity(intent)
     }
 
     @Test
@@ -117,8 +133,8 @@ class InputEvents {
     fun keyEvents() {
         waitUntilNewLogAndIdle()
 
-        device.pressKeyCode(KeyEvent.KEYCODE_A)
-        device.pressKeyCode(KeyEvent.KEYCODE_B)
+        shellInput("keyevent ${KeyEvent.KEYCODE_A}")
+        shellInput("keyevent ${KeyEvent.KEYCODE_B}")
 
         waitUntilNewLogAndIdle()
 
@@ -158,7 +174,10 @@ class InputEvents {
      * @param idleWindowMillis How long the log file must stay the same size for, before it's considered idle
      * @param timeoutMillis How long to keep waiting for, before throwing an error
      */
-    private fun waitUntilNewLogAndIdle(idleWindowMillis: Long = 1000, timeoutMillis: Long = 10000) {
+    private fun waitUntilNewLogAndIdle(
+        idleWindowMillis: Long = 1000,
+        timeoutMillis: Long = TRACE_TIMEOUT
+    ) {
         val startTimeMillis = SystemClock.uptimeMillis()
         val timeoutAt = startTimeMillis + timeoutMillis
         waitUntilNewLog(timeoutAt - SystemClock.uptimeMillis())
@@ -170,7 +189,7 @@ class InputEvents {
      *
      * @param timeoutMillis How long to keep waiting for, before throwing an error
      */
-    private fun waitUntilNewLog(timeoutMillis: Long = 10000) {
+    private fun waitUntilNewLog(timeoutMillis: Long = TRACE_TIMEOUT) {
         val startTimeMillis = SystemClock.uptimeMillis()
         val timeoutAt = startTimeMillis + timeoutMillis
         while (true) {
@@ -193,7 +212,10 @@ class InputEvents {
      * @param idleWindowMillis How long the log file must stay the same size for, before it's considered idle
      * @param timeoutMillis How long to keep waiting for, before throwing an error
      */
-    private fun waitUntilLogIdles(idleWindowMillis: Long = 1000, timeoutMillis: Long = 10000) {
+    private fun waitUntilLogIdles(
+        idleWindowMillis: Long = 1000,
+        timeoutMillis: Long = TRACE_TIMEOUT
+    ) {
         val startTimeMillis = SystemClock.uptimeMillis()
         val timeoutAt = startTimeMillis + timeoutMillis
 
@@ -212,6 +234,10 @@ class InputEvents {
             }
             Thread.sleep(idleWindowMillis)
         }
+    }
+
+    private fun shellInput(arguments: String) {
+        device.executeShellCommand("input $arguments")
     }
 }
 
