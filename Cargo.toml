@@ -1,7 +1,7 @@
 [package]
 # Underscore because the cargo-ndk gradle plugin doesn't transform a hyphen to it.
 name = "ruffle_android"
-version = "0.1.0"
+version = "1.1.4"
 authors = [
     "Ruffle contributors <ruffle@ruffle.rs>",
     "TÖRÖK Attila <torokati44@gmail.com>",
@@ -35,8 +35,8 @@ ndk = { version = "0.9.0", features = ["audio"] }
 # Have to follow Ruffle with this.
 wgpu = "30.0.1"
 
-ruffle_common = { git = "https://github.com/ruffle-rs/ruffle.git", branch = "master" }
-ruffle_core = { git = "https://github.com/ruffle-rs/ruffle.git", branch = "master", features = [
+ruffle_common = { path = "../ruffle/core/common" }
+ruffle_core = { path = "../ruffle/core", features = [
     "audio",
     "symphonia",
     "mp3",
@@ -45,9 +45,10 @@ ruffle_core = { git = "https://github.com/ruffle-rs/ruffle.git", branch = "maste
     "default_compatibility_rules",
     "default_font",
 ] }
-ruffle_render_wgpu = { git = "https://github.com/ruffle-rs/ruffle.git", branch = "master" }
-ruffle_video_software = { git = "https://github.com/ruffle-rs/ruffle.git", branch = "master" }
-ruffle_frontend_utils = { git = "https://github.com/ruffle-rs/ruffle.git", branch = "master", default-features = false, features = ["fs", "navigator", "rustls-tls"] }
+ruffle_render = { path = "../ruffle/render" }
+ruffle_render_wgpu = { path = "../ruffle/render/wgpu" }
+ruffle_video_software = { path = "../ruffle/video/software" }
+ruffle_frontend_utils = { path = "../ruffle/frontend-utils", default-features = false, features = ["fs", "navigator", "rustls-tls"] }
 
 log = "0.4.32"
 
@@ -55,11 +56,13 @@ log = "0.4.32"
 tracing = {version = "0.1.44", features = ["log", "log-always"]}
 backtrace = "0.3.76"
 async-task = "4.7.1"
+async-channel = "2.5.0"
 
 url = "2.5.2"
 webbrowser = "1.2.4"
 
 tokio = { version = "1.52.3", features = ["rt-multi-thread", "macros"]}
+base64 = "0.22.1"
 
 [features]
 jpegxr = ["ruffle_core/jpegxr"]
