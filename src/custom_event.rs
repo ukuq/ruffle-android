@@ -1,6 +1,6 @@
 //! Custom event type for Ruffle on Android
 
-use ruffle_core::events::KeyDescriptor;
+use ruffle_core::events::{KeyDescriptor, TextControlCode};
 
 use crate::PlayerRunnable;
 
@@ -12,7 +12,17 @@ pub enum RuffleEvent {
         down: bool,
         key_descriptor: KeyDescriptor,
     },
+    TextInput(String),
+    TextControl {
+        code: TextControlCode,
+        repeat_count: u32,
+    },
     RunContextMenuCallback(usize),
     ClearContextMenu,
     RequestContextMenu,
+    ExternalInterfaceCallback {
+        name: String,
+        payload: String,
+    },
+    SetHoverClickMode(bool),
 }
