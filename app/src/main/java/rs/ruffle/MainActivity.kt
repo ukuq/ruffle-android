@@ -1,32 +1,25 @@
 package rs.ruffle
 
+import android.app.Activity
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import rs.ruffle.ui.theme.RuffleTheme
 
-class MainActivity : ComponentActivity() {
+class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-
-        setContent {
-            RuffleTheme {
-                RuffleNavHost(openSwf = { openSwf(it) })
-            }
+        val pendingCrash = getSharedPreferences(CRASH_PREFS_NAME, MODE_PRIVATE)
+            .getString(KEY_PENDING_CRASH, null)
+        val target = if (pendingCrash.isNullOrEmpty()) {
+            PlayerActivity::class.java
+        } else {
+            PanicActivity::class.java
         }
+        startActivity(Intent(this, target))
+        finish()
     }
 
-    private fun openSwf(uri: Uri) {
-        val intent = Intent(
-            this@MainActivity,
-            PlayerActivity::class.java
-        ).apply {
-            data = uri
-        }
-        startActivity(intent)
+    companion object {
+        private const val CRASH_PREFS_NAME = "crash_logs"
+        private const val KEY_PENDING_CRASH = "pending_native_panic"
     }
 }

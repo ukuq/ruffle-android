@@ -1,0 +1,324 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    >
+    <style>
+        html,
+        body,
+        #container {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            overflow: hidden;
+            background: #000;
+        }
+
+        body {
+            position: fixed;
+            inset: 0;
+            touch-action: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+
+        ruffle-player {
+            display: block;
+            width: 100%;
+            height: 100%;
+            outline: none;
+            background: #000;
+        }
+    </style>
+    <script>
+        window.RufflePlayer = window.RufflePlayer || {};
+        window.RufflePlayer.config = {
+            publicPath: "./",
+            polyfills: false,
+            autoplay: "on",
+            unmuteOverlay: "hidden",
+            letterbox: "on",
+            scale: "showAll",
+            allowScriptAccess: true,
+            allowNetworking: "all",
+            openUrlMode: "allow",
+            httpProxy: [
+                {
+                    origin: "*",
+                    proxyUrl: "./webview-http-proxy"
+                }
+            ],
+            socketProxy: [
+                {
+                    host: "*",
+                    port: 0,
+                    proxyUrl: "ws://" + window.location.host + "/seer2/webview-socket-proxy"
+                }
+            ],
+            showSwfDownload: false,
+            contextMenu: false,
+            backgroundColor: "#000000"
+        };
+
+        function androidLog(message) {
+            if (window.RuffleAndroid && window.RuffleAndroid.log) {
+                window.RuffleAndroid.log(String(message));
+            }
+        }
+
+        function toPayload(value) {
+            if (typeof value === "string") {
+                return value;
+            }
+            try {
+                return JSON.stringify(value);
+            } catch (error) {
+                return String(value);
+            }
+        }
+
+        function sendExternal(name, payload) {
+            if (window.RuffleAndroid && window.RuffleAndroid.postMessage) {
+                window.RuffleAndroid.postMessage(String(name), toPayload(payload));
+            }
+        }
+
+        let ruffleAndroidClickDisabled = false;
+        let ruffleAndroidClickListenersAttached = false;
+        const ruffleAndroidClickEvents = [
+            "pointerdown",
+            "pointerup",
+            "pointercancel",
+            "pointerout",
+            "pointerleave",
+            "mousedown",
+            "mouseup",
+            "mouseout",
+            "mouseleave",
+            "click",
+            "dblclick",
+            "contextmenu",
+            "touchstart",
+            "touchend",
+            "touchcancel"
+        ];
+        const ruffleAndroidHoverEvents = new Set([
+            "pointerdown",
+            "pointerup",
+            "mousedown",
+            "mouseup",
+            "touchstart",
+            "touchend"
+        ]);
+        let ruffleAndroidLastPointerHoverMs = 0;
+        let ruffleAndroidCachedCanvas = null;
+        let ruffleAndroidCachedRect = null;
+
+        function invalidateCanvasCache() {
+            ruffleAndroidCachedRect = null;
+        }
+
+        function ruffleAndroidCanvas() {
+            if (ruffleAndroidCachedCanvas && ruffleAndroidCachedCanvas.isConnected) {
+                return ruffleAndroidCachedCanvas;
+            }
+            const player = document.querySelector("ruffle-player");
+            ruffleAndroidCachedCanvas =
+                (player && player.shadowRoot && player.shadowRoot.querySelector("canvas")) ||
+                document.querySelector("canvas");
+            ruffleAndroidCachedRect = null;
+            return ruffleAndroidCachedCanvas;
+        }
+
+        function ruffleAndroidEventPoint(event) {
+            if (event.changedTouches && event.changedTouches.length > 0) {
+                return event.changedTouches[0];
+            }
+            if (event.touches && event.touches.length > 0) {
+                return event.touches[0];
+            }
+            return event;
+        }
+
+        function setSyntheticOffset(event, canvas, point) {
+            const rect = ruffleAndroidCachedRect || canvas.getBoundingClientRect();
+            ruffleAndroidCachedRect = rect;
+            if (!rect.width || !rect.height) {
+                return;
+            }
+            const offsetX = ((point.clientX - rect.left) * canvas.clientWidth) / rect.width;
+            const offsetY = ((point.clientY - rect.top) * canvas.clientHeight) / rect.height;
+            if (!Number.isFinite(offsetX) || !Number.isFinite(offsetY)) {
+                return;
+            }
+
+            try {
+                Object.defineProperty(event, "offsetX", { value: offsetX });
+                Object.defineProperty(event, "offsetY", { value: offsetY });
+            } catch (error) {
+                androidLog(
+                    "Unable to set synthetic hover offset: " +
+                        (error && error.message ? error.message : error)
+                );
+            }
+        }
+
+        function synthesizeRuffleAndroidHover(event) {
+            if (!ruffleAndroidHoverEvents.has(event.type) || !window.PointerEvent) {
+                return;
+            }
+
+            const isPointerEvent = event instanceof PointerEvent;
+            const now = performance.now();
+            if (!isPointerEvent && now - ruffleAndroidLastPointerHoverMs < 250) {
+                return;
+            }
+
+            const canvas = ruffleAndroidCanvas();
+            const point = ruffleAndroidEventPoint(event);
+            if (
+                !canvas ||
+                typeof point.clientX !== "number" ||
+                typeof point.clientY !== "number"
+            ) {
+                return;
+            }
+
+            const hoverEvent = new PointerEvent("pointermove", {
+                bubbles: true,
+                cancelable: true,
+                composed: true,
+                clientX: point.clientX,
+                clientY: point.clientY,
+                screenX: point.screenX || 0,
+                screenY: point.screenY || 0,
+                pointerId: isPointerEvent ? event.pointerId : 1,
+                pointerType: isPointerEvent ? event.pointerType : "touch",
+                isPrimary: isPointerEvent ? event.isPrimary : true,
+                button: -1,
+                buttons: 0,
+                ctrlKey: Boolean(event.ctrlKey),
+                altKey: Boolean(event.altKey),
+                shiftKey: Boolean(event.shiftKey),
+                metaKey: Boolean(event.metaKey)
+            });
+            setSyntheticOffset(hoverEvent, canvas, point);
+            ruffleAndroidLastPointerHoverMs = now;
+            canvas.dispatchEvent(hoverEvent);
+        }
+
+        function stopRuffleAndroidClick(event) {
+            if (!ruffleAndroidClickDisabled) {
+                return;
+            }
+            synthesizeRuffleAndroidHover(event);
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }
+
+        function updateClickCaptureListeners(enabled) {
+            if (enabled === ruffleAndroidClickListenersAttached) {
+                return;
+            }
+            for (const eventName of ruffleAndroidClickEvents) {
+                if (enabled) {
+                    window.addEventListener(eventName, stopRuffleAndroidClick, {
+                        capture: true,
+                        passive: false
+                    });
+                } else {
+                    window.removeEventListener(eventName, stopRuffleAndroidClick, true);
+                }
+            }
+            ruffleAndroidClickListenersAttached = enabled;
+        }
+
+        window.setRuffleAndroidClickDisabled = (enabled) => {
+            ruffleAndroidClickDisabled = Boolean(enabled);
+            updateClickCaptureListeners(ruffleAndroidClickDisabled);
+            androidLog("WebView click disabled: " + ruffleAndroidClickDisabled);
+        };
+
+        window.ruffleAndroidCallback = sendExternal;
+        window.SeerAndroidCallback = sendExternal;
+        window.TaomeeAndroidCallback = sendExternal;
+        window.external = window.external || {};
+        window.external.call = sendExternal;
+
+        window.addEventListener("resize", invalidateCanvasCache);
+        window.addEventListener("error", (event) => {
+            androidLog(event.message || "Unknown WebView renderer error");
+        });
+        window.addEventListener("unhandledrejection", (event) => {
+            androidLog(event.reason || "Unhandled WebView renderer rejection");
+        });
+    </script>
+    <script src="./ruffle.js"></script>
+</head>
+<body>
+    <div id="container"></div>
+    <script>
+        function fail(message) {
+            androidLog(message);
+            if (window.RuffleAndroid && window.RuffleAndroid.showLoadFailure) {
+                window.RuffleAndroid.showLoadFailure(String(message));
+            }
+        }
+
+        function baseUrlFor(movieUrl) {
+            try {
+                return new URL(".", movieUrl).href;
+            } catch (error) {
+                return null;
+            }
+        }
+
+        window.addEventListener("DOMContentLoaded", async () => {
+            const movieUrl = new URLSearchParams(window.location.search).get("swf");
+            if (!movieUrl) {
+                fail("Missing SWF URL for WebView renderer");
+                return;
+            }
+
+            try {
+                const ruffle = window.RufflePlayer.newest();
+                const player = ruffle.createPlayer();
+                player.setAttribute("tabindex", "0");
+                document.getElementById("container").appendChild(player);
+                player.addEventListener("loadedmetadata", invalidateCanvasCache);
+                player.focus();
+
+                const loadOptions = {
+                    url: movieUrl,
+                    allowScriptAccess: true,
+                    httpProxy: [
+                        {
+                            origin: "*",
+                            proxyUrl: "./webview-http-proxy"
+                        }
+                    ],
+                    socketProxy: [
+                        {
+                            host: "*",
+                            port: 0,
+                            proxyUrl: "ws://" + window.location.host + "/seer2/webview-socket-proxy"
+                        }
+                    ]
+                };
+                const baseUrl = baseUrlFor(movieUrl);
+                if (baseUrl) {
+                    loadOptions.base = baseUrl;
+                }
+                await player.ruffle().load(loadOptions);
+                invalidateCanvasCache();
+                androidLog("Loaded SWF in WebView renderer: " + movieUrl);
+            } catch (error) {
+                fail("WebView renderer failed: " + (error && error.message ? error.message : error));
+            }
+        });
+    </script>
+</body>
+</html>
